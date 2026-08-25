@@ -20,19 +20,28 @@ class GravityBlocksApp extends StatelessWidget {
 enum BlockKind { wood, stone, iron, awl }
 
 class Piece {
-  Piece(this.kind, this.cells, {this.x = 3, this.y = 0});
-  final BlockKind kind;
-  List<Point<int>> cells;
+  Piece(this.cells, {this.x = 7, this.y = 0});
+  List<PieceCell> cells;
   int x;
   int y;
 
-  Piece copy() => Piece(kind, List.of(cells), x: x, y: y);
+  Piece copy() => Piece(List.of(cells), x: x, y: y);
   void rotate() {
-    cells = cells.map((p) => Point<int>(-p.y, p.x)).toList();
-    final minX = cells.map((p) => p.x).reduce(min);
-    final minY = cells.map((p) => p.y).reduce(min);
-    cells = cells.map((p) => Point<int>(p.x - minX, p.y - minY)).toList();
+    cells = cells.map((cell) => cell.rotated()).toList();
+    final minX = cells.map((cell) => cell.offset.x).reduce(min);
+    final minY = cells.map((cell) => cell.offset.y).reduce(min);
+    cells = cells.map((cell) => cell.translated(-minX, -minY)).toList();
   }
+}
+
+class PieceCell {
+  const PieceCell(this.offset, this.kind);
+  final Point<int> offset;
+  final BlockKind kind;
+
+  PieceCell rotated() => PieceCell(Point<int>(-offset.y, offset.x), kind);
+  PieceCell translated(int x, int y) =>
+      PieceCell(Point<int>(offset.x + x, offset.y + y), kind);
 }
 
 class GamePage extends StatefulWidget {
@@ -42,8 +51,8 @@ class GamePage extends StatefulWidget {
 }
 
 class _GamePageState extends State<GamePage> {
-  static const columns = 10;
-  static const rows = 18;
+  static const columns = 18;
+  static const rows = 32;
   final random = Random();
   late List<List<BlockKind?>> board;
   late Piece current;
@@ -77,39 +86,63 @@ class _GamePageState extends State<GamePage> {
   }
 
   Piece _spawn() {
-    final kind = BlockKind.values[random.nextInt(BlockKind.values.length)];
-    final shapes = <BlockKind, List<Point<int>>>{
-      BlockKind.wood: [
+    final shapes = <List<Point<int>>>[
+      [
         const Point(0, 0),
         const Point(1, 0),
         const Point(0, 1),
         const Point(1, 1),
       ],
-      BlockKind.stone: [
+      [
         const Point(0, 0),
         const Point(1, 0),
         const Point(2, 0),
         const Point(1, 1),
       ],
-      BlockKind.iron: [
+      [
         const Point(0, 0),
         const Point(1, 0),
         const Point(2, 0),
         const Point(3, 0),
       ],
-      BlockKind.awl: [
+      [
         const Point(0, 0),
         const Point(0, 1),
         const Point(0, 2),
         const Point(0, 3),
       ],
+      [
+        const Point(0, 0),
+        const Point(1, 0),
+        const Point(1, 1),
+        const Point(2, 1),
+      ],
+    ];
+    final shape = shapes[random.nextInt(shapes.length)];
+    final roll = random.nextInt(100);
+    // 50% stone, 20% iron, 10% awl, 20% all-wood. A special piece has
+    // exactly one special cell; its other three cells are always wood.
+    final special = switch (roll) {
+      < 50 => BlockKind.stone,
+      < 70 => BlockKind.iron,
+      < 80 => BlockKind.awl,
+      _ => null,
     };
-    return Piece(kind, List.of(shapes[kind]!), x: 3);
+    final specialIndex = special == null ? -1 : random.nextInt(shape.length);
+    return Piece(
+      List.generate(
+        shape.length,
+        (index) => PieceCell(
+          shape[index],
+          index == specialIndex ? special! : BlockKind.wood,
+        ),
+      ),
+    );
   }
 
   bool _fits(Piece piece, {int dx = 0, int dy = 0}) => piece.cells.every((p) {
-    final x = piece.x + p.x + dx;
-    final y = piece.y + p.y + dy;
+    final x = piece.x + p.offset.x + dx;
+    final y = piece.y + p.offset.y + dy;
     return x >= 0 && x < columns && y < rows && (y < 0 || board[y][x] == null);
   });
 
@@ -145,9 +178,9 @@ class _GamePageState extends State<GamePage> {
   void _lock() {
     setState(() {
       for (final p in current.cells) {
-        final x = current.x + p.x;
-        final y = current.y + p.y;
-        if (y >= 0 && y < rows) board[y][x] = current.kind;
+        final x = current.x + p.offset.x;
+        final y = current.y + p.offset.y;
+        if (y >= 0 && y < rows) board[y][x] = p.kind;
       }
       _resolveMaterialPhysics();
       _clearLines();
@@ -224,7 +257,7 @@ class _GamePageState extends State<GamePage> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final boardHeight = min(constraints.maxHeight * .70, 680.0);
+            final boardHeight = min(constraints.maxHeight * .70, 760.0);
             final boardWidth = min(
               constraints.maxWidth - 28,
               boardHeight * columns / rows,
@@ -446,25 +479,25 @@ class BoardPainter extends CustomPainter {
       }
     }
     for (final p in current.cells) {
-      final gx = current.x + p.x;
-      final gy = ghostY + p.y;
+      final gx = current.x + p.offset.x;
+      final gy = ghostY + p.offset.y;
       if (gy >= 0) {
         _block(
           canvas,
           Rect.fromLTWH(gx * cellW + 3, gy * cellH + 3, cellW - 6, cellH - 6),
-          current.kind,
+          p.kind,
           ghost: true,
         );
       }
     }
     for (final p in current.cells) {
-      final x = current.x + p.x;
-      final y = current.y + p.y;
+      final x = current.x + p.offset.x;
+      final y = current.y + p.offset.y;
       if (y >= 0) {
         _block(
           canvas,
           Rect.fromLTWH(x * cellW + 1, y * cellH + 1, cellW - 2, cellH - 2),
-          current.kind,
+          p.kind,
         );
       }
     }
