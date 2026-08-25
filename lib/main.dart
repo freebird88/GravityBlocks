@@ -1,0 +1,534 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+
+void main() => runApp(const GravityBlocksApp());
+
+class GravityBlocksApp extends StatelessWidget {
+  const GravityBlocksApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'Gravity Blocks',
+    theme: ThemeData(useMaterial3: true, fontFamily: 'sans'),
+    home: const GamePage(),
+  );
+}
+
+enum BlockKind { wood, stone, iron, awl }
+
+class Piece {
+  Piece(this.kind, this.cells, {this.x = 3, this.y = 0});
+  final BlockKind kind;
+  List<Point<int>> cells;
+  int x;
+  int y;
+
+  Piece copy() => Piece(kind, List.of(cells), x: x, y: y);
+  void rotate() {
+    cells = cells.map((p) => Point<int>(-p.y, p.x)).toList();
+    final minX = cells.map((p) => p.x).reduce(min);
+    final minY = cells.map((p) => p.y).reduce(min);
+    cells = cells.map((p) => Point<int>(p.x - minX, p.y - minY)).toList();
+  }
+}
+
+class GamePage extends StatefulWidget {
+  const GamePage({super.key});
+  @override
+  State<GamePage> createState() => _GamePageState();
+}
+
+class _GamePageState extends State<GamePage> {
+  static const columns = 10;
+  static const rows = 18;
+  final random = Random();
+  late List<List<BlockKind?>> board;
+  late Piece current;
+  Timer? ticker;
+  int score = 0;
+  int level = 1;
+  int combo = 0;
+  bool isOver = false;
+  double drag = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _newGame();
+    ticker = Timer.periodic(const Duration(milliseconds: 580), (_) => _step());
+  }
+
+  @override
+  void dispose() {
+    ticker?.cancel();
+    super.dispose();
+  }
+
+  void _newGame() {
+    board = List.generate(rows, (_) => List.filled(columns, null));
+    score = 0;
+    level = 1;
+    combo = 0;
+    isOver = false;
+    current = _spawn();
+  }
+
+  Piece _spawn() {
+    final kind = BlockKind.values[random.nextInt(BlockKind.values.length)];
+    final shapes = <BlockKind, List<Point<int>>>{
+      BlockKind.wood: [
+        const Point(0, 0),
+        const Point(1, 0),
+        const Point(0, 1),
+        const Point(1, 1),
+      ],
+      BlockKind.stone: [
+        const Point(0, 0),
+        const Point(1, 0),
+        const Point(2, 0),
+        const Point(1, 1),
+      ],
+      BlockKind.iron: [
+        const Point(0, 0),
+        const Point(1, 0),
+        const Point(2, 0),
+        const Point(3, 0),
+      ],
+      BlockKind.awl: [
+        const Point(0, 0),
+        const Point(0, 1),
+        const Point(0, 2),
+        const Point(0, 3),
+      ],
+    };
+    return Piece(kind, List.of(shapes[kind]!), x: 3);
+  }
+
+  bool _fits(Piece piece, {int dx = 0, int dy = 0}) => piece.cells.every((p) {
+    final x = piece.x + p.x + dx;
+    final y = piece.y + p.y + dy;
+    return x >= 0 && x < columns && y < rows && (y < 0 || board[y][x] == null);
+  });
+
+  void _step() {
+    if (isOver) return;
+    if (_fits(current, dy: 1)) {
+      setState(() => current.y++);
+    } else {
+      _lock();
+    }
+  }
+
+  void _move(int dx) {
+    if (!isOver && _fits(current, dx: dx)) setState(() => current.x += dx);
+  }
+
+  void _rotate() {
+    if (isOver) return;
+    final trial = current.copy()..rotate();
+    if (_fits(trial)) setState(() => current = trial);
+  }
+
+  void _hardDrop() {
+    if (isOver) return;
+    setState(() {
+      while (_fits(current, dy: 1)) {
+        current.y++;
+      }
+    });
+    _lock();
+  }
+
+  void _lock() {
+    setState(() {
+      for (final p in current.cells) {
+        final x = current.x + p.x;
+        final y = current.y + p.y;
+        if (y >= 0 && y < rows) board[y][x] = current.kind;
+      }
+      _resolveMaterialPhysics();
+      _clearLines();
+      current = _spawn();
+      if (!_fits(current)) isOver = true;
+    });
+  }
+
+  void _resolveMaterialPhysics() {
+    // Stone slides/falls through any vertical gap. Iron also pushes wood down
+    // when it has a free cell beneath it. Awls drill only through wood.
+    for (var pass = 0; pass < rows; pass++) {
+      for (var y = rows - 2; y >= 0; y--) {
+        for (var x = 0; x < columns; x++) {
+          final kind = board[y][x];
+          if (kind == BlockKind.stone && board[y + 1][x] == null) {
+            board[y + 1][x] = kind;
+            board[y][x] = null;
+          } else if (kind == BlockKind.iron &&
+              board[y + 1][x] == BlockKind.wood &&
+              y + 2 < rows &&
+              board[y + 2][x] == null) {
+            board[y + 2][x] = BlockKind.wood;
+            board[y + 1][x] = kind;
+            board[y][x] = null;
+          } else if (kind == BlockKind.awl &&
+              board[y + 1][x] == BlockKind.wood) {
+            board[y + 1][x] = null;
+            board[y][x] = null;
+            var destination = y + 1;
+            while (destination + 1 < rows &&
+                board[destination + 1][x] == null) {
+              destination++;
+            }
+            board[destination][x] = BlockKind.awl;
+            score += 35;
+          }
+        }
+      }
+    }
+  }
+
+  void _clearLines() {
+    var cleared = 0;
+    for (var y = rows - 1; y >= 0; y--) {
+      if (board[y].every((cell) => cell != null)) {
+        board.removeAt(y);
+        board.insert(0, List.filled(columns, null));
+        cleared++;
+        y++;
+      }
+    }
+    if (cleared > 0) {
+      combo++;
+      score += cleared * 100 * combo;
+      level = 1 + score ~/ 1200;
+    } else {
+      combo = 0;
+    }
+  }
+
+  int _ghostY() {
+    var y = current.y;
+    while (_fits(current, dy: y - current.y + 1)) {
+      y++;
+    }
+    return y;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xff110907),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final boardHeight = min(constraints.maxHeight * .70, 680.0);
+            final boardWidth = min(
+              constraints.maxWidth - 28,
+              boardHeight * columns / rows,
+            );
+            return Center(
+              child: SizedBox(
+                width: min(constraints.maxWidth, 500),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 10),
+                    _TopBar(level: level, score: score),
+                    const SizedBox(height: 14),
+                    GestureDetector(
+                      onTap: _rotate,
+                      onPanUpdate: (d) {
+                        drag += d.delta.dx;
+                        if (drag.abs() > 22) {
+                          _move(drag.isNegative ? -1 : 1);
+                          drag = 0;
+                        }
+                        if (d.delta.dy > 10) _step();
+                      },
+                      onPanEnd: (_) => drag = 0,
+                      child: Container(
+                        width: boardWidth,
+                        height: boardHeight,
+                        decoration: BoxDecoration(
+                          color: const Color(0xff240d08),
+                          border: Border.all(
+                            color: const Color(0xffd9964e),
+                            width: 8,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black,
+                              blurRadius: 16,
+                              offset: Offset(0, 7),
+                            ),
+                          ],
+                        ),
+                        child: CustomPaint(
+                          painter: BoardPainter(
+                            board,
+                            current,
+                            _ghostY(),
+                            isOver,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        child: Row(
+                          children: [
+                            _Legend(kind: BlockKind.wood, label: '고정'),
+                            _Legend(kind: BlockKind.stone, label: '낙하'),
+                            _Legend(kind: BlockKind.iron, label: '압축'),
+                            _Legend(kind: BlockKind.awl, label: '관통'),
+                            const Spacer(),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xffe86e28),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 14,
+                                ),
+                              ),
+                              onPressed: _hardDrop,
+                              icon: const Icon(Icons.south),
+                              label: const Text(
+                                '즉시 하강',
+                                style: TextStyle(fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (isOver)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: FilledButton(
+                          onPressed: () => setState(_newGame),
+                          child: const Text('다시 시작'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.level, required this.score});
+  final int level;
+  final int score;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.symmetric(horizontal: 14),
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+    decoration: BoxDecoration(
+      color: const Color(0xff513126),
+      border: Border.all(color: const Color(0xffd9964e), width: 5),
+      boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 5)],
+    ),
+    child: Row(
+      children: [
+        Text(
+          'LEVEL\n$level',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 17,
+            height: 1.05,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            '$score',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Color(0xfffff0dd),
+              fontSize: 38,
+              fontWeight: FontWeight.w900,
+              shadows: [Shadow(color: Colors.black, offset: Offset(2, 3))],
+            ),
+          ),
+        ),
+        const Text(
+          'GRAVITY\nBLOCKS',
+          textAlign: TextAlign.right,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            height: 1.05,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend({required this.kind, required this.label});
+  final BlockKind kind;
+  final String label;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 17,
+          height: 17,
+          decoration: BoxDecoration(
+            color: BoardPainter.color(kind),
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ),
+        Text(
+          label,
+          style: const TextStyle(
+            color: Color(0xffffdfbd),
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class BoardPainter extends CustomPainter {
+  BoardPainter(this.board, this.current, this.ghostY, this.over);
+  final List<List<BlockKind?>> board;
+  final Piece current;
+  final int ghostY;
+  final bool over;
+  static Color color(BlockKind kind) => switch (kind) {
+    BlockKind.wood => const Color(0xffda964d),
+    BlockKind.stone => const Color(0xff9aa4a5),
+    BlockKind.iron => const Color(0xff60717d),
+    BlockKind.awl => const Color(0xffee6331),
+  };
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cellW = size.width / _GamePageState.columns;
+    final cellH = size.height / _GamePageState.rows;
+    final wood = Paint()..color = const Color(0xff35100b);
+    canvas.drawRect(Offset.zero & size, wood);
+    final grain = Paint()
+      ..color = const Color(0x553f1b12)
+      ..strokeWidth = 1.5;
+    for (var x = 7.0; x < size.width; x += 19) {
+      canvas.drawLine(Offset(x, 0), Offset(x - 5, size.height), grain);
+    }
+    for (var y = 0; y < _GamePageState.rows; y++) {
+      for (var x = 0; x < _GamePageState.columns; x++) {
+        final kind = board[y][x];
+        if (kind != null) {
+          _block(
+            canvas,
+            Rect.fromLTWH(x * cellW + 1, y * cellH + 1, cellW - 2, cellH - 2),
+            kind,
+          );
+        }
+      }
+    }
+    for (final p in current.cells) {
+      final gx = current.x + p.x;
+      final gy = ghostY + p.y;
+      if (gy >= 0) {
+        _block(
+          canvas,
+          Rect.fromLTWH(gx * cellW + 3, gy * cellH + 3, cellW - 6, cellH - 6),
+          current.kind,
+          ghost: true,
+        );
+      }
+    }
+    for (final p in current.cells) {
+      final x = current.x + p.x;
+      final y = current.y + p.y;
+      if (y >= 0) {
+        _block(
+          canvas,
+          Rect.fromLTWH(x * cellW + 1, y * cellH + 1, cellW - 2, cellH - 2),
+          current.kind,
+        );
+      }
+    }
+    if (over) {
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()..color = const Color(0xaa160504),
+      );
+      final painter = TextPainter(
+        text: const TextSpan(
+          text: 'GAME OVER',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 28,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painter.paint(
+        canvas,
+        Offset((size.width - painter.width) / 2, size.height / 2 - 20),
+      );
+    }
+  }
+
+  void _block(Canvas canvas, Rect rect, BlockKind kind, {bool ghost = false}) {
+    final fill = Paint()
+      ..color = color(kind).withValues(alpha: ghost ? .28 : 1);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(3)),
+      fill,
+    );
+    if (ghost) return;
+    final edge = Paint()
+      ..color = Colors.white24
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(3)),
+      edge,
+    );
+    if (kind == BlockKind.wood) {
+      final p = Paint()
+        ..color = const Color(0x663e1807)
+        ..strokeWidth = 1.2;
+      canvas.drawLine(
+        Offset(rect.left + 3, rect.center.dy),
+        Offset(rect.right - 3, rect.center.dy - 2),
+        p,
+      );
+    } else if (kind == BlockKind.awl) {
+      final p = Paint()..color = Colors.white70;
+      canvas.drawPath(
+        Path()
+          ..moveTo(rect.center.dx, rect.top + 3)
+          ..lineTo(rect.right - 4, rect.bottom - 4)
+          ..lineTo(rect.left + 4, rect.bottom - 4)
+          ..close(),
+        p,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant BoardPainter old) => true;
+}
