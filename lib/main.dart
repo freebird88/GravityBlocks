@@ -257,7 +257,8 @@ class _GamePageState extends State<GamePage> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final boardHeight = min(constraints.maxHeight * .70, 760.0);
+            // Reserve thumb-friendly room for the fixed control bar.
+            final boardHeight = min(constraints.maxHeight * .60, 760.0);
             final boardWidth = min(
               constraints.maxWidth - 28,
               boardHeight * columns / rows,
@@ -271,7 +272,6 @@ class _GamePageState extends State<GamePage> {
                     _TopBar(level: level, score: score),
                     const SizedBox(height: 14),
                     GestureDetector(
-                      onTap: _rotate,
                       onPanUpdate: (d) {
                         drag += d.delta.dx;
                         if (drag.abs() > 22) {
@@ -309,34 +309,56 @@ class _GamePageState extends State<GamePage> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 22),
-                        child: Row(
-                          children: [
-                            _Legend(kind: BlockKind.wood, label: '고정'),
-                            _Legend(kind: BlockKind.stone, label: '낙하'),
-                            _Legend(kind: BlockKind.iron, label: '압축'),
-                            _Legend(kind: BlockKind.awl, label: '관통'),
-                            const Spacer(),
-                            FilledButton.icon(
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                      child: Row(
+                        children: [
+                          _Legend(kind: BlockKind.wood, label: '고정'),
+                          _Legend(kind: BlockKind.stone, label: '낙하'),
+                          _Legend(kind: BlockKind.iron, label: '압축'),
+                          _Legend(kind: BlockKind.awl, label: '관통'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Row(
+                        children: [
+                          _GameControl(
+                            icon: Icons.chevron_left_rounded,
+                            label: '왼쪽 이동',
+                            onPressed: () => _move(-1),
+                          ),
+                          const SizedBox(width: 8),
+                          _GameControl(
+                            icon: Icons.rotate_right_rounded,
+                            label: '회전',
+                            onPressed: _rotate,
+                          ),
+                          const SizedBox(width: 8),
+                          _GameControl(
+                            icon: Icons.keyboard_arrow_down_rounded,
+                            label: '한 칸 내리기',
+                            onPressed: _step,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilledButton.icon(
                               style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 54),
                                 backgroundColor: const Color(0xffe86e28),
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 14,
-                                ),
                               ),
                               onPressed: _hardDrop,
-                              icon: const Icon(Icons.south),
+                              icon: const Icon(Icons.south_rounded),
                               label: const Text(
                                 '즉시 하강',
                                 style: TextStyle(fontWeight: FontWeight.w900),
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                     if (isOver)
@@ -437,6 +459,37 @@ class _Legend extends StatelessWidget {
           ),
         ),
       ],
+    ),
+  );
+}
+
+class _GameControl extends StatelessWidget {
+  const _GameControl({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: label,
+    child: Material(
+      color: const Color(0xff513126),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          width: 52,
+          height: 54,
+          child: Icon(icon, color: Colors.white, size: 33),
+        ),
+      ),
     ),
   );
 }
