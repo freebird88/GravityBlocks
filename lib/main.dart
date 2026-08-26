@@ -609,12 +609,14 @@ class BoardPainter extends CustomPainter {
         p,
       );
     } else if (kind == BlockKind.awl) {
-      final p = Paint()..color = Colors.white70;
+      // A solid, downward-pointing needle stays readable at small cell sizes.
+      // The previous pale triangle looked like a missing centre on mobile.
+      final p = Paint()..color = const Color(0xff742510);
       canvas.drawPath(
         Path()
-          ..moveTo(rect.center.dx, rect.top + 3)
-          ..lineTo(rect.right - 4, rect.bottom - 4)
-          ..lineTo(rect.left + 4, rect.bottom - 4)
+          ..moveTo(rect.left + 4, rect.top + 4)
+          ..lineTo(rect.right - 4, rect.top + 4)
+          ..lineTo(rect.center.dx, rect.bottom - 3)
           ..close(),
         p,
       );
