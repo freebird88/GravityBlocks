@@ -13,11 +13,143 @@ class GravityBlocksApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: 'Gravity Blocks',
     theme: ThemeData(useMaterial3: true, fontFamily: 'sans'),
-    home: const GamePage(),
+    home: const ModeSelectPage(),
   );
 }
 
 enum BlockKind { wood, stone, iron, awl }
+
+enum GameMode { stage, endless }
+
+class ModeSelectPage extends StatelessWidget {
+  const ModeSelectPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xff110907),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Text(
+                  'GRAVITY\nBLOCKS',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Color(0xffffe4c4),
+                    fontSize: 42,
+                    height: .85,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  '재질로 지형을 바꾸는 낙하 퍼즐',
+                  style: TextStyle(
+                    color: Color(0xffd6a779),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 36),
+                _ModeCard(
+                  icon: Icons.translate_rounded,
+                  title: '스테이지',
+                  subtitle: '한글의 조립 · ㄱ부터 가까지',
+                  color: const Color(0xffe6a04f),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const GamePage(mode: GameMode.stage),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 15),
+                _ModeCard(
+                  icon: Icons.all_inclusive_rounded,
+                  title: '무한도전',
+                  subtitle: '끝없이 쌓고, 무너뜨리고, 생존하세요',
+                  color: const Color(0xffef6c2b),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const GamePage(mode: GameMode.endless),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _ModeCard extends StatelessWidget {
+  const _ModeCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: const Color(0xff513126),
+    borderRadius: BorderRadius.circular(20),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          border: Border.all(color: color, width: 3),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 42),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: Color(0xffffdbba),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: Colors.white70),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 class Piece {
   Piece(this.cells, {this.x = 7, this.y = 0});
@@ -45,7 +177,9 @@ class PieceCell {
 }
 
 class GamePage extends StatefulWidget {
-  const GamePage({super.key});
+  const GamePage({super.key, required this.mode});
+  final GameMode mode;
+
   @override
   State<GamePage> createState() => _GamePageState();
 }
@@ -59,9 +193,20 @@ class _GamePageState extends State<GamePage> {
   Timer? ticker;
   int score = 0;
   int level = 1;
+  int stage = 1;
   int combo = 0;
   bool isOver = false;
+  bool isStageClear = false;
   double drag = 0;
+
+  String get _stageTheme => switch (stage) {
+    1 => '자음 ㄱ',
+    2 => '모음 ㅏ',
+    3 => '글자 가',
+    _ => '한글 조합 $stage',
+  };
+
+  int get _stageTarget => 240 + (stage - 1) * 220;
 
   @override
   void initState() {
@@ -82,6 +227,7 @@ class _GamePageState extends State<GamePage> {
     level = 1;
     combo = 0;
     isOver = false;
+    isStageClear = false;
     current = _spawn();
   }
 
@@ -147,7 +293,7 @@ class _GamePageState extends State<GamePage> {
   });
 
   void _step() {
-    if (isOver) return;
+    if (isOver || isStageClear) return;
     if (_fits(current, dy: 1)) {
       setState(() => current.y++);
     } else {
@@ -156,17 +302,19 @@ class _GamePageState extends State<GamePage> {
   }
 
   void _move(int dx) {
-    if (!isOver && _fits(current, dx: dx)) setState(() => current.x += dx);
+    if (!isOver && !isStageClear && _fits(current, dx: dx)) {
+      setState(() => current.x += dx);
+    }
   }
 
   void _rotate() {
-    if (isOver) return;
+    if (isOver || isStageClear) return;
     final trial = current.copy()..rotate();
     if (_fits(trial)) setState(() => current = trial);
   }
 
   void _hardDrop() {
-    if (isOver) return;
+    if (isOver || isStageClear) return;
     setState(() {
       while (_fits(current, dy: 1)) {
         current.y++;
@@ -184,8 +332,19 @@ class _GamePageState extends State<GamePage> {
       }
       _resolveMaterialPhysics();
       _clearLines();
+      if (widget.mode == GameMode.stage && score >= _stageTarget) {
+        isStageClear = true;
+        return;
+      }
       current = _spawn();
       if (!_fits(current)) isOver = true;
+    });
+  }
+
+  void _nextStage() {
+    setState(() {
+      stage++;
+      _newGame();
     });
   }
 
@@ -269,7 +428,22 @@ class _GamePageState extends State<GamePage> {
                 child: Column(
                   children: [
                     const SizedBox(height: 10),
-                    _TopBar(level: level, score: score),
+                    _TopBar(
+                      level: widget.mode == GameMode.stage ? stage : level,
+                      score: score,
+                      label: widget.mode == GameMode.stage ? 'STAGE' : 'LEVEL',
+                    ),
+                    if (widget.mode == GameMode.stage)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          '한글 스테이지 $stage · $_stageTheme  ·  목표 $_stageTarget',
+                          style: const TextStyle(
+                            color: Color(0xffffd7aa),
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 14),
                     GestureDetector(
                       onPanUpdate: (d) {
@@ -298,13 +472,54 @@ class _GamePageState extends State<GamePage> {
                             ),
                           ],
                         ),
-                        child: CustomPaint(
-                          painter: BoardPainter(
-                            board,
-                            current,
-                            _ghostY(),
-                            isOver,
-                          ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            CustomPaint(
+                              painter: BoardPainter(
+                                board,
+                                current,
+                                _ghostY(),
+                                isOver,
+                              ),
+                            ),
+                            if (isStageClear)
+                              ColoredBox(
+                                color: const Color(0xbb1d0803),
+                                child: Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text(
+                                        'STAGE CLEAR!',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 27,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        '$_stageTheme 완성',
+                                        style: const TextStyle(
+                                          color: Color(0xffffd5a4),
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 18),
+                                      FilledButton.icon(
+                                        onPressed: _nextStage,
+                                        icon: const Icon(
+                                          Icons.arrow_forward_rounded,
+                                        ),
+                                        label: const Text('다음 스테이지'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
@@ -387,9 +602,14 @@ class _GamePageState extends State<GamePage> {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.level, required this.score});
+  const _TopBar({
+    required this.level,
+    required this.score,
+    required this.label,
+  });
   final int level;
   final int score;
+  final String label;
   @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.symmetric(horizontal: 14),
@@ -402,7 +622,7 @@ class _TopBar extends StatelessWidget {
     child: Row(
       children: [
         Text(
-          'LEVEL\n$level',
+          '$label\n$level',
           textAlign: TextAlign.center,
           style: const TextStyle(
             color: Colors.white,
