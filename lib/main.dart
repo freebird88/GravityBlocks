@@ -417,7 +417,7 @@ class _GamePageState extends State<GamePage> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             // Reserve thumb-friendly room for the fixed control bar.
-            final boardHeight = min(constraints.maxHeight * .60, 760.0);
+            final boardHeight = min(constraints.maxHeight * .52, 680.0);
             final boardWidth = min(
               constraints.maxWidth - 28,
               boardHeight * columns / rows,
@@ -538,46 +538,68 @@ class _GamePageState extends State<GamePage> {
                     const SizedBox(height: 7),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 18),
-                      child: Row(
+                      child: Column(
                         children: [
-                          _GameControl(
-                            icon: Icons.chevron_left_rounded,
-                            label: '왼쪽 이동',
-                            onPressed: () => _move(-1),
-                          ),
-                          const SizedBox(width: 8),
-                          _GameControl(
-                            icon: Icons.chevron_right_rounded,
-                            label: '오른쪽 이동',
-                            onPressed: () => _move(1),
-                          ),
-                          const SizedBox(width: 8),
-                          _GameControl(
-                            icon: Icons.rotate_right_rounded,
-                            label: '회전',
-                            onPressed: _rotate,
-                          ),
-                          const SizedBox(width: 8),
-                          _GameControl(
-                            icon: Icons.keyboard_arrow_down_rounded,
-                            label: '한 칸 내리기',
-                            onPressed: _step,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 54),
-                                backgroundColor: const Color(0xffe86e28),
-                                foregroundColor: Colors.white,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _GameControl(
+                                  icon: Icons.chevron_left_rounded,
+                                  label: '왼쪽 이동',
+                                  onPressed: () => _move(-1),
+                                ),
                               ),
-                              onPressed: _hardDrop,
-                              icon: const Icon(Icons.south_rounded),
-                              label: const Text(
-                                '즉시 하강',
-                                style: TextStyle(fontWeight: FontWeight.w900),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _GameControl(
+                                  icon: Icons.rotate_right_rounded,
+                                  label: '회전',
+                                  onPressed: _rotate,
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _GameControl(
+                                  icon: Icons.chevron_right_rounded,
+                                  label: '오른쪽 이동',
+                                  onPressed: () => _move(1),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: _dropButtonStyle(),
+                                  onPressed: _step,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                  ),
+                                  label: const Text(
+                                    '한 칸 내림',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: _dropButtonStyle(),
+                                  onPressed: _hardDrop,
+                                  icon: const Icon(Icons.south_rounded),
+                                  label: const Text(
+                                    '즉시 하강',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -599,6 +621,12 @@ class _GamePageState extends State<GamePage> {
       ),
     );
   }
+
+  ButtonStyle _dropButtonStyle() => FilledButton.styleFrom(
+    minimumSize: const Size(0, 58),
+    backgroundColor: const Color(0xffe86e28),
+    foregroundColor: Colors.white,
+  );
 }
 
 class _TopBar extends StatelessWidget {
@@ -711,9 +739,9 @@ class _GameControl extends StatelessWidget {
         onTap: onPressed,
         borderRadius: BorderRadius.circular(14),
         child: SizedBox(
-          width: 52,
-          height: 54,
-          child: Icon(icon, color: Colors.white, size: 33),
+          width: double.infinity,
+          height: 58,
+          child: Icon(icon, color: Colors.white, size: 36),
         ),
       ),
     ),
