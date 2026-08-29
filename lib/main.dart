@@ -552,17 +552,17 @@ class _GamePageState extends State<GamePage> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: _GameControl(
-                                  icon: Icons.rotate_right_rounded,
-                                  label: '회전',
-                                  onPressed: _rotate,
+                                  icon: Icons.chevron_right_rounded,
+                                  label: '오른쪽 이동',
+                                  onPressed: () => _move(1),
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: _GameControl(
-                                  icon: Icons.chevron_right_rounded,
-                                  label: '오른쪽 이동',
-                                  onPressed: () => _move(1),
+                                  icon: Icons.rotate_right_rounded,
+                                  label: '회전',
+                                  onPressed: _rotate,
                                 ),
                               ),
                             ],
