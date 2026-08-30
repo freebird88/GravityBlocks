@@ -152,7 +152,7 @@ class _ModeCard extends StatelessWidget {
 }
 
 class Piece {
-  Piece(this.cells, {this.x = 7, this.y = 0});
+  Piece(this.cells, {this.x = 0, this.y = 0});
   List<PieceCell> cells;
   int x;
   int y;
@@ -176,6 +176,72 @@ class PieceCell {
       PieceCell(Point<int>(offset.x + x, offset.y + y), kind);
 }
 
+void settleUnsupportedWood(List<List<BlockKind?>> board) {
+  if (board.isEmpty || board.first.isEmpty) return;
+  final rowCount = board.length;
+  final columnCount = board.first.length;
+
+  while (true) {
+    final visited = List.generate(
+      rowCount,
+      (_) => List.filled(columnCount, false),
+    );
+    final components = <List<Point<int>>>[];
+
+    for (var y = rowCount - 1; y >= 0; y--) {
+      for (var x = 0; x < columnCount; x++) {
+        if (visited[y][x] || board[y][x] != BlockKind.wood) continue;
+        final component = <Point<int>>[];
+        final pending = <Point<int>>[Point(x, y)];
+        visited[y][x] = true;
+
+        while (pending.isNotEmpty) {
+          final cell = pending.removeLast();
+          component.add(cell);
+          for (final offset in const [
+            Point<int>(-1, 0),
+            Point<int>(1, 0),
+            Point<int>(0, -1),
+            Point<int>(0, 1),
+          ]) {
+            final nx = cell.x + offset.x;
+            final ny = cell.y + offset.y;
+            if (nx < 0 || nx >= columnCount || ny < 0 || ny >= rowCount) {
+              continue;
+            }
+            if (!visited[ny][nx] && board[ny][nx] == BlockKind.wood) {
+              visited[ny][nx] = true;
+              pending.add(Point(nx, ny));
+            }
+          }
+        }
+        components.add(component);
+      }
+    }
+
+    var moved = false;
+    for (final component in components) {
+      final cells = component.toSet();
+      final canFall = component.every((cell) {
+        final belowY = cell.y + 1;
+        return belowY < rowCount &&
+            (board[belowY][cell.x] == null ||
+                cells.contains(Point<int>(cell.x, belowY)));
+      });
+      if (!canFall) continue;
+
+      for (final cell in component) {
+        board[cell.y][cell.x] = null;
+      }
+      for (final cell in component) {
+        board[cell.y + 1][cell.x] = BlockKind.wood;
+      }
+      moved = true;
+    }
+    if (!moved) return;
+  }
+}
+
 class GamePage extends StatefulWidget {
   const GamePage({super.key, required this.mode});
   final GameMode mode;
@@ -185,8 +251,10 @@ class GamePage extends StatefulWidget {
 }
 
 class _GamePageState extends State<GamePage> {
-  static const columns = 18;
-  static const rows = 32;
+  // This keeps nearly the same board ratio while making cells about 20%
+  // larger than the previous 18x32 layout.
+  static const columns = 15;
+  static const rows = 27;
   final random = Random();
   late List<List<BlockKind?>> board;
   late Piece current;
@@ -265,6 +333,7 @@ class _GamePageState extends State<GamePage> {
       ],
     ];
     final shape = shapes[random.nextInt(shapes.length)];
+    final shapeWidth = shape.map((cell) => cell.x).reduce(max) + 1;
     final roll = random.nextInt(100);
     // 50% stone, 20% iron, 10% awl, 20% all-wood. A special piece has
     // exactly one special cell; its other three cells are always wood.
@@ -283,6 +352,7 @@ class _GamePageState extends State<GamePage> {
           index == specialIndex ? special! : BlockKind.wood,
         ),
       ),
+      x: (columns - shapeWidth) ~/ 2,
     );
   }
 
@@ -380,6 +450,7 @@ class _GamePageState extends State<GamePage> {
         }
       }
     }
+    settleUnsupportedWood(board);
   }
 
   void _clearLines() {
